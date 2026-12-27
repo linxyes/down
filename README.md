@@ -10,7 +10,7 @@
 - 解析无水印视频直链、图集原图、实况图片与视频、封面、背景音乐、标题文案、作者、画质、时长与文件大小
 - 一键下载 MP4（流式读取并显示进度，跨域受限时自动回退为浏览器直接下载）、封面、MP3、图集单张保存
 - 页面内预览播放与复制无水印直链
-- 内置多个公益解析接口自动轮询容错，可在页面「解析接口设置」中填写自己的接口
+- 内置 5 个来自 GitHub 开源项目的公益解析接口自动轮询容错（覆盖 3 个独立服务后端），可在页面「解析接口设置」中填写自己的接口
 - 手机端适配，无需注册、无需 Cookie、无需后端
 
 ## 使用
@@ -32,15 +32,17 @@
 
 ## 解析接口
 
-默认使用公开公益服务 [BugPk-Api](https://api.bugpk.com/)（开源项目 [short_videos](https://github.com/jiuhunwl/short_videos)），按以下顺序轮询：
+内置接口均来自 GitHub 开源项目公开部署的公益服务，按以下顺序轮询（支持 CORS 跨域，无需 Cookie / API Key）：
 
-```
-https://api.bugpk.com/api/svparse
-https://api.bugpk.com/api/douyin
-https://api.bugpk.com/api/short_videos
-```
+| 顺序 | 接口 | 来源项目 | 说明 |
+|---|---|---|---|
+| 1 | `https://api.bugpk.com/api/svparse` | [jiuhunwl/short_videos](https://github.com/jiuhunwl/short_videos) / [BugPk-Api](https://api.bugpk.com/) | 原画无水印，最稳定，支持视频/图集/实况 |
+| 2 | `https://v.yuafeng.cn/api/douyin` | 冷雨 API（[QEdge-main](https://github.com/LengYu-cr/QEdge-main) 等项目中引用） | 独立后端；自动把完整链接归一化为 `iesdouyin` 分享链接 |
+| 3 | `https://api.bugpk.com/api/douyin` | [jiuhunwl/short_videos](https://github.com/jiuhunwl/short_videos) | 抖音原画主接口 |
+| 4 | `https://api.bugpk.com/api/short_videos` | [jiuhunwl/short_videos](https://github.com/jiuhunwl/short_videos) | 多平台聚合解析入口 |
+| 5 | `https://api.xhus.cn/api/douyin` | [Zakiaatot/dydownload](https://github.com/Zakiaatot/dydownload) 等项目中引用 | 独立后端兜底，偶有波动 |
 
-接口约定为 GET `?url=<分享链接>`，返回：
+所有接口统一采用 GET `?url=<分享链接>`，页面会自动适配以下常见响应格式（`code` 为 `200` 或 `0`）：
 
 ```json
 {
@@ -48,15 +50,19 @@ https://api.bugpk.com/api/short_videos
   "data": {
     "type": "video",
     "title": "作品标题",
+    "desc": "作品文案",
+    "author": { "name": "作者", "avatar": "头像地址" },
     "cover": "封面图地址",
     "url": "无水印视频直链",
+    "video": "无水印视频直链（冷雨 API 字段）",
     "images": [],
+    "live_photo": [],
     "music": { "title": "", "url": "" }
   }
 }
 ```
 
-公共接口可能随时波动；如全部失效，可在页面的「解析接口设置」中替换为自己的兼容接口。
+公共接口可能随时波动；如全部失效，可在页面的「解析接口设置」中替换为自己的兼容接口。页面只把提取出的 URL 发送给接口，不上传分享文案全文或任何账号信息。
 
 ## 已知限制
 

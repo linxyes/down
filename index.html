@@ -195,7 +195,7 @@
     <details>
       <summary>解析接口设置（可选）</summary>
       <div class="detail-body">
-        <p>默认使用内置公益解析接口并自动轮询容错。若公共接口临时不可用，可填入自己的解析接口地址（需支持 <code>?url=链接</code> 并返回 JSON：<code>{"code":200,"data":{"url":"...","title":"...","cover":"..."}}</code>）。</p>
+        <p>内置 5 个来自 GitHub 开源项目的公益解析接口（BugPk 聚合 / 冷雨 API / BugPk 原画 / BugPk 短视频 / xhus），按优先级自动轮询容错，且兼容多种返回格式。若公共接口临时不可用，可填入自己的解析接口地址（需支持 <code>?url=链接</code> 并返回 JSON：<code>{"code":200,"data":{"url":"...","title":"...","cover":"..."}}</code>）。</p>
         <input id="apiInput" type="url" placeholder="留空使用内置接口，例如 https://your-api.example.com/api/douyin">
         <div class="btn-row">
           <button class="btn-ghost btn-sm" id="saveApiBtn">保存接口</button>
@@ -214,11 +214,14 @@
 <script>
 (function(){
   'use strict';
-  // 内置接口按优先级轮询；内置接口来自公开公益服务 BugPk-Api (https://api.bugpk.com)
+  // 内置接口按优先级轮询，均来自 GitHub 开源项目公开部署的公益服务
+  // prefer: 'ies' 表示优先发送 iesdouyin 分享链接（冷雨 API 仅识别短链/iesdouyin 格式）
   var BUILTIN_APIS = [
-    'https://api.bugpk.com/api/svparse',
-    'https://api.bugpk.com/api/douyin',
-    'https://api.bugpk.com/api/short_videos'
+    { name: 'BugPk 聚合', url: 'https://api.bugpk.com/api/svparse' },
+    { name: '冷雨 API', url: 'https://v.yuafeng.cn/api/douyin', prefer: 'ies' },
+    { name: 'BugPk 原画', url: 'https://api.bugpk.com/api/douyin' },
+    { name: 'BugPk 短视频', url: 'https://api.bugpk.com/api/short_videos' },
+    { name: 'xhus 解析', url: 'https://api.xhus.cn/api/douyin' }
   ];
   var API_KEY = 'douyin_down_custom_api';
   var $ = function(id){ return document.getElementById(id); };
@@ -248,7 +251,7 @@
   function getApis(){
     var custom = '';
     try { custom = (localStorage.getItem(API_KEY) || '').trim(); } catch(e){}
-    return custom ? [custom] : BUILTIN_APIS;
+    return custom ? [{ name: '自定义接口', url: custom }] : BUILTIN_APIS;
   }
 
   function fetchJson(url, timeout){
@@ -262,23 +265,49 @@
       .finally(function(){ clearTimeout(timer); });
   }
 
+  function isHttpUrl(v){
+    return typeof v === 'string' && /^https?:\/\//i.test(v.trim());
+  }
+  // 从完整链接提取作品 ID，构造 iesdouyin 分享链接以兼容仅识别短链/分享页的接口
+  function toIesUrl(url){
+    var m = url.match(/(?:www\.|m\.)?douyin\.com\/(?:video|note)\/(\d+)/i);
+    return m ? 'https://www.iesdouyin.com/share/video/' + m[1] + '/' : '';
+  }
+  function firstUrl(){
+    var args = Array.prototype.slice.call(arguments);
+    for (var i = 0; i < args.length; i++){
+      var v = args[i];
+      if (isHttpUrl(v)) return v.trim();
+      if (v && typeof v === 'object' && isHttpUrl(v.url)) return v.url.trim();
+    }
+    return '';
+  }
+
+  // 兼容 BugPk / 冷雨 / xhus 及常见自定义接口的返回格式
   function normalize(res){
     if (!res || typeof res !== 'object') return null;
     var code = Number(res.code);
-    if (code !== 200 && code !== 0 && res.code !== '200') return null;
+    if (isNaN(code) || (code !== 200 && code !== 0 && res.code !== '200')) return null;
     var d = res.data;
     if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
-    var type = d.type || (d.url ? 'video' : (d.images && d.images.length ? 'image' : 'unknown'));
-    var playUrl = d.url || d.play_url || d.video_url || (d.video && d.video.url) || null;
-    var images = Array.isArray(d.images) ? d.images : [];
+    var playUrl = firstUrl(d.url, d.play_url, d.video_url, d.video, d.play, d.nwm_video_url,
+      (d.video && d.video.url), (d.data && d.data.url));
+    var images = Array.isArray(d.images) ? d.images.filter(isHttpUrl) : [];
     var live = Array.isArray(d.live_photo) ? d.live_photo : [];
+    var music = d.music && typeof d.music === 'object' ? d.music : {};
+    if (!isHttpUrl(music.url)) music = { title: music.title || '', author: music.author || '', url: '' };
+    var cover = firstUrl(d.cover, d.cover_url, d.poster, images[0]);
     if (!playUrl && !images.length && !live.length) return null;
+    var type = d.type || (live.length ? 'live' : (playUrl ? 'video' : 'image'));
+    var author = typeof d.author === 'string'
+      ? { name: d.author, avatar: d.avatar || '' }
+      : (d.author && typeof d.author === 'object' ? d.author : { name: d.author || '', avatar: d.avatar || '' });
     return {
       type: type,
       title: d.title || d.desc || '抖音作品',
       desc: d.desc || d.title || '',
-      author: d.author || {},
-      cover: d.cover || images[0] || '',
+      author: author,
+      cover: cover,
       url: playUrl,
       quality: d.quality || '',
       duration: d.duration,
@@ -288,8 +317,8 @@
       video_backup: Array.isArray(d.video_backup) ? d.video_backup : [],
       images: images,
       live_photo: live,
-      music: d.music || {},
-      video_id: d.video_id || (d.extra && d.extra.aweme_id) || ''
+      music: music,
+      video_id: d.video_id || d.aweme_id || (d.extra && d.extra.aweme_id) || ''
     };
   }
 
@@ -377,11 +406,11 @@
     return b;
   }
 
-  function render(data){
+  function render(data, apiName){
     current = data;
     $('result').classList.add('show');
     var typeMap = { video: '视频', image: '图集', live: '实况' };
-    $('resultLabel').textContent = '抖音解析结果';
+    $('resultLabel').textContent = '抖音解析结果' + (apiName ? ' · ' + apiName : '');
     $('typeTag').textContent = typeMap[data.type] || '作品';
     $('title').textContent = data.title;
 
@@ -501,7 +530,7 @@
         gallery.appendChild(card);
       });
     }
-    setStatus('ok', '解析成功，点击按钮即可保存到本地', false);
+    setStatus('ok', '解析成功' + (apiName ? '（' + apiName + '）' : '') + '，点击按钮即可保存到本地', false);
   }
 
   function copyText(text, okMsg){
@@ -536,18 +565,22 @@
     $('result').classList.remove('show');
     var apis = getApis();
     var errors = [];
+    var ies = toIesUrl(url);
     try {
       for (var i = 0; i < apis.length; i++) {
         var api = apis[i];
-        setStatus('info', '正在解析（接口 ' + (i + 1) + '/' + apis.length + '）…', true);
+        var apiUrl = typeof api === 'string' ? api : api.url;
+        var apiName = typeof api === 'string' ? '自定义接口' : api.name;
+        var target = (api && api.prefer === 'ies' && ies) ? ies : url;
+        setStatus('info', '正在解析（' + apiName + '，' + (i + 1) + '/' + apis.length + '）…', true);
         try {
-          var sep = api.indexOf('?') >= 0 ? '&' : '?';
-          var res = await fetchJson(api + sep + 'url=' + encodeURIComponent(url), 16000);
+          var sep = apiUrl.indexOf('?') >= 0 ? '&' : '?';
+          var res = await fetchJson(apiUrl + sep + 'url=' + encodeURIComponent(target), 14000);
           var data = normalize(res);
-          if (data) { render(data); return; }
-          errors.push(res && res.msg ? res.msg : '返回数据为空');
+          if (data) { render(data, apiName); return; }
+          errors.push(apiName + '：' + (res && res.msg ? res.msg : '返回数据为空'));
         } catch (e) {
-          errors.push(e && e.message ? e.message : '请求失败');
+          errors.push(apiName + '：' + (e && e.message ? e.message : '请求失败'));
         }
       }
       setStatus('error', '解析失败：' + errors.join('；') + '。请确认作品为公开内容，或稍后重试 / 更换接口。', false);
