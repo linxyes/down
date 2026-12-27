@@ -73,6 +73,12 @@
   .progress{height:6px;border-radius:999px;background:#eef0f5;overflow:hidden;margin-top:12px;display:none}
   .progress.show{display:block}
   .progress > i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),#ff7a93);transition:width .15s}
+  .progress-meta{display:none;font-size:12px;color:var(--muted);margin-top:5px}
+  .progress-meta.show{display:flex;justify-content:space-between;gap:8px}
+  .download-hint{display:none;margin-top:12px;padding:11px 13px;border-radius:10px;background:#f3f6ff;color:#3730a3;font-size:13px;line-height:1.6}
+  .download-hint.show{display:block}
+  .download-hint.ok{background:#eefbf3;color:#0f7c49}
+  .hint-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
   video{width:100%;border-radius:12px;background:#000;margin-top:18px;display:none;max-height:520px}
   video.show{display:block}
   .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-top:16px}
@@ -145,7 +151,7 @@
         <span id="resultLabel">解析结果</span>
         <span class="type-tag" id="typeTag"></span>
       </div>
-      <button class="btn-ghost btn-sm" id="copyLinkBtn">复制直链</button>
+      <button class="btn-ghost btn-sm" id="openLinkBtn">新窗口打开</button>
     </div>
     <div class="body">
       <div class="media-row">
@@ -162,6 +168,8 @@
           <p class="desc" id="desc"></p>
           <div class="btn-row" id="downloadBtns"></div>
           <div class="progress" id="progress"><i></i></div>
+          <div class="progress-meta" id="progressMeta"></div>
+          <div class="download-hint" id="downloadHint"></div>
         </div>
       </div>
       <video id="player" controls playsinline preload="metadata"></video>
@@ -176,7 +184,8 @@
         <ol>
           <li>在抖音 App 打开公开作品，点击「分享」→「复制链接」（可复制整段分享文案）。</li>
           <li>粘贴到上方输入框，点击「解析并下载」；页面会自动识别链接，不上传文案和任何账号信息。</li>
-          <li>解析成功后，点击「下载无水印视频」保存 MP4，也可单独下载封面、背景音乐或图集原图。</li>
+          <li>解析成功后，点击「下载无水印视频」保存以作品标题命名的 MP4，也可单独下载封面、背景音乐或图集原图。</li>
+          <li>若点击下载后没有出现下载记录，可点「复制直链去浏览器保存」或「新窗口打开」，在浏览器中右键「视频另存为」或长按保存。</li>
         </ol>
       </div>
     </details>
@@ -189,6 +198,7 @@
           <li><b>为什么画面里还有字？</b>本工具只获取平台未附加水印的可用资源，不会移除创作者自己嵌入的字幕、贴纸、标志或特效。</li>
           <li><b>需要填 Cookie 吗？</b>不需要，也不建议。请勿在任何地方提交账号密码、Cookie 或验证码。</li>
           <li><b>大文件下载慢？</b>视频直链由第三方 CDN 提供，速度取决于网络；下载时请保持页面打开。</li>
+          <li><b>点下载后没反应 / 找不到文件？</b>部分浏览器或内嵌预览会拦截自动下载。页面会给出「复制直链」「浏览器打开保存」按钮，复制后粘贴到浏览器新标签页打开，右键「视频另存为」或长按保存即可。</li>
         </ul>
       </div>
     </details>
@@ -322,9 +332,19 @@
     };
   }
 
+  // 直接用作品标题作为文件名，仅清理各系统不允许的字符
   function safeName(s, fallback){
-    var clean = String(s || '').replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    var clean = String(s || '')
+      .replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/^[\s.]+|[\s.]+$/g, '')
+      .slice(0, 80);
     return clean || fallback || 'douyin';
+  }
+
+  function fmtSize(bytes){
+    var n = Number(bytes) || 0;
+    return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
   }
 
   function triggerDownload(href, filename){
@@ -333,26 +353,85 @@
     a.download = filename;
     a.rel = 'noopener';
     a.referrerPolicy = 'no-referrer';
+    a.style.display = 'none';
     document.body.appendChild(a);
-    a.click();
-    a.remove();
+    setTimeout(function(){ a.click(); }, 0);
+    setTimeout(function(){ a.remove(); }, 60000);
   }
 
-  function showProgress(pct){
+  // 浏览器不支持 a.download 或处于内嵌预览（iframe）时，直接走复制直链方案
+  function canSaveDirectly(){
+    var inFrame = false;
+    try { inFrame = window.self !== window.top; } catch(e){ inFrame = true; }
+    return !inFrame && typeof document.createElement('a').download === 'string' && !/MicroMessenger/i.test(navigator.userAgent);
+  }
+
+  function openDirect(url){
+    var w = window.open(url, '_blank');
+    if (w) {
+      try { w.opener = null; } catch(e){}
+      setStatus('info', '已在新标签页打开视频直链，请右键「视频另存为」或长按保存', false);
+    } else {
+      copyText(url, '', true);
+      setStatus('info', '弹窗被拦截，已复制直链，请粘贴到浏览器新标签页打开后右键「视频另存为」', false);
+    }
+  }
+
+  function fallbackActions(url){
+    return [
+      { text: '复制直链', cls: 'ghost', onClick: function(){
+          copyText(url, '视频直链已复制！请粘贴到浏览器新标签页打开，右键「视频另存为」或长按保存');
+        } },
+      { text: '浏览器打开保存', cls: 'accent', onClick: function(){ openDirect(url); } }
+    ];
+  }
+
+  function showDownloadHint(type, text, actions){
+    var box = $('downloadHint');
+    box.className = 'download-hint show ' + (type || '');
+    box.textContent = '';
+    var p = document.createElement('div');
+    p.textContent = text;
+    box.appendChild(p);
+    if (actions && actions.length) {
+      var row = document.createElement('div');
+      row.className = 'hint-actions';
+      actions.forEach(function(a){ row.appendChild(makeButton(a.text, a.cls || 'ghost', a.onClick)); });
+      box.appendChild(row);
+    }
+  }
+  function hideDownloadHint(){ $('downloadHint').className = 'download-hint'; }
+
+  function showProgress(pct, text){
     var box = $('progress');
     box.classList.add('show');
     box.firstElementChild.style.width = Math.max(0, Math.min(100, pct)) + '%';
+    var meta = $('progressMeta');
+    meta.className = 'progress-meta show';
+    meta.textContent = text || ('下载中 ' + Math.round(pct) + '%');
   }
   function hideProgress(){
     $('progress').classList.remove('show');
     $('progress').firstElementChild.style.width = '0%';
+    $('progressMeta').className = 'progress-meta';
+    $('progressMeta').textContent = '';
   }
 
-  // 优先用 fetch 流式下载为本地文件；若 CDN 不允许跨域读取则回退为直接打开直链
+  // 优先流式下载为以标题命名的本地文件；不支持或失败时自动复制直链并提示浏览器打开保存
   async function saveFile(url, filename, label){
     if (!url) return;
+    hideDownloadHint();
     setStatus('info', '正在下载' + (label ? '「' + label + '」' : '') + '…', true);
-    showProgress(0);
+    showProgress(0, '连接资源中…');
+
+    if (!canSaveDirectly()) {
+      hideProgress();
+      copyText(url, '视频直链已复制！请粘贴到浏览器新标签页打开，右键「视频另存为」或长按保存', true);
+      setStatus('info', '当前浏览环境不支持直接保存，已复制直链，请在浏览器打开后另存为', false);
+      showDownloadHint('', '已复制直链：请粘贴到浏览器新标签页打开，右键「视频另存为」或长按保存。', fallbackActions(url));
+      return;
+    }
+
     try {
       var resp = await fetch(url, { mode: 'cors', referrerPolicy: 'no-referrer' });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
@@ -369,7 +448,7 @@
           if (part.done) break;
           chunks.push(part.value);
           got += part.value.length;
-          if (total) showProgress(got / total * 100);
+          showProgress(total ? got / total * 100 : 0, '已下载 ' + fmtSize(got) + (total ? ' / ' + fmtSize(total) : ''));
         }
       } else {
         var buf = await resp.arrayBuffer();
@@ -379,15 +458,17 @@
       var blob = new Blob(chunks, { type: ct || 'application/octet-stream' });
       var objUrl = URL.createObjectURL(blob);
       triggerDownload(objUrl, name);
-      setTimeout(function(){ URL.revokeObjectURL(objUrl); }, 120000);
-      showProgress(100);
-      setStatus('ok', '已开始保存：' + name, false);
+      setTimeout(function(){ URL.revokeObjectURL(objUrl); }, 300000);
+      showProgress(100, '下载完成 · ' + fmtSize(got));
+      setStatus('ok', '已触发保存：' + name, false);
+      showDownloadHint('ok', '已触发保存「' + name + '」（' + fmtSize(got) + '），请查看浏览器下载列表。若没有出现下载记录或找不到文件，可复制直链并在浏览器中打开另存为：', fallbackActions(url));
     } catch (err) {
-      // 回退：浏览器直接导航/下载直链（跨域也可触发下载）
-      triggerDownload(url, filename);
-      setStatus('info', '已调用浏览器下载；若未自动保存，可在新标签页右键「另存为」', false);
+      hideProgress();
+      copyText(url, '视频直链已复制！请粘贴到浏览器新标签页打开，右键「视频另存为」或长按保存', true);
+      setStatus('info', '页面无法直接保存该资源，已复制直链，请在浏览器打开后另存为', false);
+      showDownloadHint('', '直链已复制：请粘贴到浏览器新标签页打开，右键「视频另存为」或长按保存；也可点下方按钮直接打开。', fallbackActions(url));
     } finally {
-      setTimeout(hideProgress, 2500);
+      setTimeout(hideProgress, 4000);
     }
   }
 
@@ -408,6 +489,8 @@
 
   function render(data, apiName){
     current = data;
+    hideDownloadHint();
+    hideProgress();
     $('result').classList.add('show');
     var typeMap = { video: '视频', image: '图集', live: '实况' };
     $('resultLabel').textContent = '抖音解析结果' + (apiName ? ' · ' + apiName : '');
@@ -470,23 +553,25 @@
     var btns = $('downloadBtns');
     btns.textContent = '';
     var base = safeName(data.title, data.video_id || 'douyin');
-    if (data.video_id) base += '_' + data.video_id;
 
     if (data.url) {
       btns.appendChild(makeButton('⬇ 下载无水印视频', 'accent', function(){
         saveFile(data.url, base + '.mp4', '无水印视频');
       }));
+      btns.appendChild(makeButton('复制直链去浏览器保存', 'ghost', function(){
+        copyText(data.url, '视频直链已复制！请粘贴到浏览器新标签页打开，右键「视频另存为」或长按保存');
+      }));
       if (data.video_backup && data.video_backup.length) {
         btns.appendChild(makeButton('切换备用画质', 'ghost', function(){
           var next = data.video_backup[0];
           var u = typeof next === 'string' ? next : (next.url || next.play_url);
-          if (u) { data.url = u; saveFile(u, base + '_backup.mp4', '备用视频'); }
+          if (u) { data.url = u; saveFile(u, base + '_备用.mp4', '备用视频'); }
         }));
       }
     }
     if (data.cover) {
       btns.appendChild(makeButton('保存封面', 'ghost', function(){
-        saveFile(data.cover, base + '_cover.jpg', '封面');
+        saveFile(data.cover, base + '_封面.jpg', '封面');
       }));
     }
     if (data.music && data.music.url) {
@@ -523,7 +608,7 @@
         }));
         if (p.video) {
           foot.appendChild(makeButton('下载实况视频', 'accent', function(){
-            saveFile(p.video, base + '_live_' + p.index + '.mp4', '实况视频 ' + p.index);
+            saveFile(p.video, base + '_实况_' + p.index + '.mp4', '实况视频 ' + p.index);
           }));
         }
         card.appendChild(foot);
@@ -533,21 +618,22 @@
     setStatus('ok', '解析成功' + (apiName ? '（' + apiName + '）' : '') + '，点击按钮即可保存到本地', false);
   }
 
-  function copyText(text, okMsg){
+  function copyText(text, okMsg, silent){
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function(){ setStatus('ok', okMsg, false); })
-        .catch(function(){ fallbackCopy(text, okMsg); });
-    } else fallbackCopy(text, okMsg);
+      navigator.clipboard.writeText(text).then(function(){ if (!silent) setStatus('ok', okMsg, false); })
+        .catch(function(){ fallbackCopy(text, okMsg, silent); });
+    } else fallbackCopy(text, okMsg, silent);
   }
-  function fallbackCopy(text, okMsg){
+  function fallbackCopy(text, okMsg, silent){
     var ta = document.createElement('textarea');
     ta.value = text;
     ta.style.position = 'fixed';
     ta.style.opacity = '0';
     document.body.appendChild(ta);
     ta.select();
-    try { document.execCommand('copy'); setStatus('ok', okMsg, false); }
-    catch(e){ setStatus('error', '复制失败，请手动复制', false); }
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch(e){}
+    if (!silent) setStatus(ok ? 'ok' : 'error', ok ? okMsg : '复制失败，请手动复制', false);
     ta.remove();
   }
 
@@ -563,6 +649,8 @@
 
     $('parseBtn').disabled = true;
     $('result').classList.remove('show');
+    hideDownloadHint();
+    hideProgress();
     var apis = getApis();
     var errors = [];
     var ies = toIesUrl(url);
@@ -610,9 +698,9 @@
       parse();
     });
   });
-  $('copyLinkBtn').addEventListener('click', function(){
-    if (current && current.url) copyText(current.url, '无水印视频直链已复制');
-    else setStatus('error', '当前内容没有视频直链', false);
+  $('openLinkBtn').addEventListener('click', function(){
+    if (!current || !current.url) { setStatus('error', '当前内容没有视频直链', false); return; }
+    openDirect(current.url);
   });
   $('saveApiBtn').addEventListener('click', function(){
     var v = $('apiInput').value.trim();
