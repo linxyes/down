@@ -534,20 +534,24 @@
     $('result').classList.remove('show');
     var apis = getApis();
     var errors = [];
-    for (var i = 0; i < apis.length; i++) {
-      var api = apis[i];
-      setStatus('info', '正在解析（接口 ' + (i + 1) + '/' + apis.length + '）…', true);
-      try {
-        var sep = api.indexOf('?') >= 0 ? '&' : '?';
-        var res = await fetchJson(api + sep + 'url=' + encodeURIComponent(url), 16000);
-        var data = normalize(res);
-        if (data) { render(data); return; }
-        errors.push(res && res.msg ? res.msg : '返回数据为空');
-      } catch (e) {
-        errors.push(e && e.message ? e.message : '请求失败');
+    try {
+      for (var i = 0; i < apis.length; i++) {
+        var api = apis[i];
+        setStatus('info', '正在解析（接口 ' + (i + 1) + '/' + apis.length + '）…', true);
+        try {
+          var sep = api.indexOf('?') >= 0 ? '&' : '?';
+          var res = await fetchJson(api + sep + 'url=' + encodeURIComponent(url), 16000);
+          var data = normalize(res);
+          if (data) { render(data); return; }
+          errors.push(res && res.msg ? res.msg : '返回数据为空');
+        } catch (e) {
+          errors.push(e && e.message ? e.message : '请求失败');
+        }
       }
+      setStatus('error', '解析失败：' + errors.join('；') + '。请确认作品为公开内容，或稍后重试 / 更换接口。', false);
+    } finally {
+      $('parseBtn').disabled = false;
     }
-    setStatus('error', '解析失败：' + errors.join('；') + '。请确认作品为公开内容，或稍后重试 / 更换接口。', false);
   }
 
   $('parseBtn').addEventListener('click', parse);
