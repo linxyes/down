@@ -1,2 +1,69 @@
-# down
-抖音无水印视频在线解析下载工具（纯静态网页，可直接部署 GitHub Pages）
+# 抖音无水印视频下载工具
+
+一个零依赖的纯静态网页，粘贴公开的抖音分享链接或整段分享文案，即可解析并下载无水印视频、图集原图、实况（Live Photo）、封面与背景音乐。可直接部署到 GitHub Pages。
+
+参考交互设计：[MeowClip 抖音无水印下载](https://meowclip.com/zh-CN/douyin)
+
+## 功能
+
+- 自动识别 `v.douyin.com` 短链、`douyin.com/video/...` 完整链接及含链接的分享文案（只把提取出的 URL 发给解析服务，不上传文案全文）
+- 解析无水印视频直链、图集原图、实况图片与视频、封面、背景音乐、标题文案、作者、画质、时长与文件大小
+- 一键下载 MP4（流式读取并显示进度，跨域受限时自动回退为浏览器直接下载）、封面、MP3、图集单张保存
+- 页面内预览播放与复制无水印直链
+- 内置多个公益解析接口自动轮询容错，可在页面「解析接口设置」中填写自己的接口
+- 手机端适配，无需注册、无需 Cookie、无需后端
+
+## 使用
+
+打开 GitHub Pages 页面（或本地直接双击 `index.html`）：
+
+1. 在抖音 App 中打开公开作品 → 分享 → 复制链接（整段分享文案也可以）
+2. 粘贴到输入框，点击「解析并下载」
+3. 解析成功后点击对应下载按钮保存文件
+
+## 部署到 GitHub Pages
+
+本仓库已包含 `index.html`：
+
+1. 进入仓库 **Settings → Pages**
+2. **Build and deployment → Source** 选择 `Deploy from a branch`
+3. 分支选择 `main`、目录选择 `/ (root)`，保存
+4. 等待约 1 分钟，访问 `https://linxyes.github.io/down/`
+
+## 解析接口
+
+默认使用公开公益服务 [BugPk-Api](https://api.bugpk.com/)（开源项目 [short_videos](https://github.com/jiuhunwl/short_videos)），按以下顺序轮询：
+
+```
+https://api.bugpk.com/api/svparse
+https://api.bugpk.com/api/douyin
+https://api.bugpk.com/api/short_videos
+```
+
+接口约定为 GET `?url=<分享链接>`，返回：
+
+```json
+{
+  "code": 200,
+  "data": {
+    "type": "video",
+    "title": "作品标题",
+    "cover": "封面图地址",
+    "url": "无水印视频直链",
+    "images": [],
+    "music": { "title": "", "url": "" }
+  }
+}
+```
+
+公共接口可能随时波动；如全部失效，可在页面的「解析接口设置」中替换为自己的兼容接口。
+
+## 已知限制
+
+- 私密、已删除、需登录、年龄或地区受限的内容无法解析
+- 仅获取平台未附加水印的可用资源，不会移除创作者嵌入画面的字幕、贴纸、标志或特效
+- 请勿提交账号密码、Cookie 或验证码
+
+## 免责声明
+
+本工具仅供个人学习与研究使用，不存储任何作品数据。解析出的视频、图文、音乐等内容的著作权归原平台及创作者所有，请仅在获得授权或合理范围内使用，并自行承担相应法律责任。
