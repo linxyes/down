@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
 <title>抖音视频解析下载 · 无水印保存</title>
 <meta name="description" content="粘贴公开的抖音分享链接或分享文案，一键解析并下载无水印视频、图集、封面与背景音乐。纯静态网页，无需注册登录。">
 <style>
@@ -302,6 +303,7 @@
     a.href = href;
     a.download = filename;
     a.rel = 'noopener';
+    a.referrerPolicy = 'no-referrer';
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -323,7 +325,7 @@
     setStatus('info', '正在下载' + (label ? '「' + label + '」' : '') + '…', true);
     showProgress(0);
     try {
-      var resp = await fetch(url, { mode: 'cors' });
+      var resp = await fetch(url, { mode: 'cors', referrerPolicy: 'no-referrer' });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       var total = Number(resp.headers.get('Content-Length')) || 0;
       var ct = resp.headers.get('Content-Type') || '';
